@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>รับ Packet · Vendor Billing</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet"/>
+<style>body{font-family:'Sarabun',sans-serif;background:#fafaf9}.drop-zone.active{background:#fef3c7;border-color:#f59e0b}</style>
+</head>
+<body class="text-stone-800">
+
+<div id="header"></div>
+
+<main class="max-w-7xl mx-auto px-8 py-8">
+
+  <div class="mb-6">
+    <h2 class="text-2xl font-bold mb-1" style="font-family:'Playfair Display',serif">📥 รับ Packet วันที่ 5</h2>
+    <p class="text-sm text-stone-500">ลากไฟล์ PO + GR + Invoice ของ vendor แต่ละราย → Claude อ่าน + จับคู่อัตโนมัติ</p>
+  </div>
+
+  <div class="grid grid-cols-3 gap-6">
+
+    <!-- Left: Upload -->
+    <div class="col-span-2">
+      <div class="bg-white border border-stone-200 rounded-2xl p-6 mb-5">
+
+        <!-- Vendor + Date -->
+        <div class="grid grid-cols-2 gap-4 mb-5">
+          <div>
+            <label class="text-xs text-stone-500 mb-1 block">Vendor</label>
+            <select id="vendor-select" class="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm bg-white">
+              <option value="">— เลือก vendor —</option>
+            </select>
+          </div>
+          <div>
+            <label class="text-xs text-stone-500 mb-1 block">วันที่วางบิล</label>
+            <input type="date" id="billing-date" value="2569-06-05" class="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"/>
+          </div>
+        </div>
+
+        <!-- Drop zone -->
+        <div id="drop-zone" class="drop-zone border-2 border-dashed border-stone-300 rounded-xl p-12 text-center hover:bg-stone-50 transition cursor-pointer">
+          <div class="text-6xl mb-3">📄</div>
+          <div class="text-stone-700 font-semibold mb-1">ลากไฟล์มาวางที่นี่</div>
+          <div class="text-xs text-stone-500 mb-3">รองรับ PDF, JPG, PNG · multi-file ได้</div>
+          <button id="browse-btn" class="px-4 py-2 bg-stone-900 text-white text-xs rounded-lg hover:bg-stone-700">เลือกไฟล์</button>
+          <input type="file" id="file-input" multiple accept=".pdf,.jpg,.jpeg,.png" class="hidden"/>
+        </div>
+
+        <!-- Demo trigger -->
+        <div class="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg text-xs text-blue-800">
+          <strong>🧪 Demo mode:</strong> ระบบจริง Claude จะอ่านไฟล์จริง · ในเดโม่ลองกด
+          <button id="demo-btn" class="mx-1 px-3 py-1 bg-blue-600 text-white rounded font-semibold hover:bg-blue-700">จำลอง packet ส.เจริญชัย</button>
+          เพื่อดู flow
+        </div>
+
+        <!-- File list -->
+        <div id="file-list" class="mt-4 space-y-2 hidden"></div>
+      </div>
+
+      <!-- Extracted Result Section -->
+      <div id="result-section" class="bg-white border border-stone-200 rounded-2xl p-6 hidden">
+        <h3 class="font-bold text-stone-800 mb-4 flex items-center gap-2">
+          <span>📋 ผลการอ่าน + 3-Way Match</span>
+          <span id="overall-match" class="text-xs px-2 py-1 rounded-full"></span>
+        </h3>
+
+        <div class="grid grid-cols-4 gap-3 mb-5 text-xs">
+          <div class="bg-stone-50 rounded p-3"><div class="text-stone-500">Vendor</div><div class="font-semibold text-sm mt-1" id="r-vendor">-</div></div>
+          <div class="bg-stone-50 rounded p-3"><div class="text-stone-500">Tax ID</div><div class="font-mono text-sm mt-1" id="r-taxid">-</div></div>
+          <div class="bg-stone-50 rounded p-3"><div class="text-stone-500">จำนวนบิล</div><div class="font-semibold text-sm mt-1" id="r-count">-</div></div>
+          <div class="bg-stone-50 rounded p-3"><div class="text-stone-500">รวมยอด</div><div class="font-semibold text-sm mt-1 text-emerald-600" id="r-total">-</div></div>
+        </div>
+
+        <table class="w-full text-xs border border-stone-200">
+          <thead class="bg-stone-100">
+            <tr>
+              <th class="px-2 py-2 text-left">Invoice No.</th>
+              <th class="px-2 py-2 text-left">วันที่</th>
+              <th class="px-2 py-2 text-left">PO Ref</th>
+              <th class="px-2 py-2 text-left">รายการ</th>
+              <th class="px-2 py-2 text-right">ยอด (รวม VAT)</th>
+              <th class="px-2 py-2 text-center">Match</th>
+            </tr>
+          </thead>
+          <tbody id="invoice-rows"></tbody>
+        </table>
+
+        <!-- Summary -->
+        <div class="grid grid-cols-5 gap-3 mt-5 text-xs">
+          <div class="bg-stone-50 rounded p-3"><div class="text-stone-500">ก่อน VAT</div><div class="font-semibold mt-1" id="r-pre-vat">-</div></div>
+          <div class="bg-blue-50 rounded p-3"><div class="text-blue-700">VAT 7%</div><div class="font-semibold mt-1" id="r-vat">-</div></div>
+          <div class="bg-amber-50 rounded p-3"><div class="text-amber-700">รวม</div><div class="font-semibold mt-1" id="r-gross">-</div></div>
+          <div class="bg-red-50 rounded p-3"><div class="text-red-700">หัก WHT 3%</div><div class="font-semibold mt-1" id="r-wht">-</div></div>
+          <div class="bg-emerald-100 rounded p-3 border border-emerald-300"><div class="text-emerald-800 font-semibold">Net จ่ายเช็ค</div><div class="font-bold text-base mt-1 text-emerald-700" id="r-net">-</div></div>
+        </div>
+
+        <!-- Issues panel -->
+        <div id="issues-panel" class="mt-5 hidden">
+          <h4 class="font-semibold text-amber-700 text-sm mb-2 flex items-center gap-2">⚠️ ประเด็นที่ต้อง review</h4>
+          <div id="issues-list" class="space-y-2"></div>
+        </div>
+
+        <!-- Action -->
+        <div class="mt-6 flex items-center justify-end gap-2">
+          <button onclick="location.reload()" class="px-4 py-2 text-sm text-stone-600 hover:text-stone-900">ยกเลิก</button>
+          <button id="save-btn" class="px-5 py-2 bg-amber-600 text-white text-sm font-semibold rounded-lg hover:bg-amber-700">บันทึก Packet + เพิ่มเข้าตารางเช็ค →</button>
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Right: Today's packets -->
+    <div class="col-span-1">
+      <div class="bg-white border border-stone-200 rounded-2xl p-5">
+        <h3 class="font-semibold text-stone-700 mb-3 text-sm">📦 Packet ที่รับวันที่ <span id="today-label" class="text-amber-700">5 พ.ค. 69</span></h3>
+        <div id="today-packets" class="space-y-2 text-xs"></div>
+        <div class="mt-4 pt-3 border-t border-stone-200 text-xs">
+          <div class="flex justify-between"><span class="text-stone-500">รวม net</span><span class="font-semibold" id="today-total">-</span></div>
+          <div class="flex justify-between mt-1"><span class="text-stone-500">เช็คครบกำหนด</span><span class="font-semibold text-emerald-700">5 มิ.ย. 69</span></div>
+        </div>
+      </div>
+
+      <div class="bg-stone-50 border border-stone-200 rounded-2xl p-5 mt-4 text-xs text-stone-600">
+        <h4 class="font-semibold text-stone-700 mb-2">💡 Tips</h4>
+        <ul class="space-y-1.5 list-disc list-inside">
+          <li>1 packet = 1 vendor</li>
+          <li>สแกนทุกหน้าที่ vendor วางบิล</li>
+          <li>ระบบจะแยก PO/GR/INV เอง</li>
+          <li>3-way match อัตโนมัติ</li>
+          <li>บิลที่ไม่ match จะติด review</li>
+        </ul>
+      </div>
+    </div>
+
+  </div>
+
+</main>
+
+<div id="footer"></div>
+
+<script src="js/common.js"></script>
+<script>
+let currentPacket = null;
+let stateData = null;
+
+(async () => {
+  document.getElementById('header').innerHTML = renderHeader('รับ Packet วันที่ 5', 'Upload + OCR + 3-way match');
+  document.getElementById('footer').innerHTML = renderFooter();
+
+  stateData = await loadInitialData();
+
+  // Populate vendor dropdown
+  const sel = document.getElementById('vendor-select');
+  stateData.vendors.forEach(v => {
+    const opt = document.createElement('option');
+    opt.value = v.id;
+    opt.textContent = `${v.id} · ${v.name}`;
+    sel.appendChild(opt);
+  });
+
+  // Today's packets sidebar
+  renderTodayPackets();
+
+  // Drop zone
+  const dz = document.getElementById('drop-zone');
+  const fi = document.getElementById('file-input');
+  document.getElementById('browse-btn').onclick = () => fi.click();
+  dz.onclick = () => fi.click();
+  dz.ondragover = (e) => { e.preventDefault(); dz.classList.add('active'); };
+  dz.ondragleave = () => dz.classList.remove('active');
+  dz.ondrop = (e) => {
+    e.preventDefault();
+    dz.classList.remove('active');
+    handleFiles(e.dataTransfer.files);
+  };
+  fi.onchange = (e) => handleFiles(e.target.files);
+
+  document.getElementById('demo-btn').onclick = simulateDemo;
+  document.getElementById('save-btn').onclick = savePacket;
+})();
+
+function handleFiles(files) {
+  const list = document.getElementById('file-list');
+  list.classList.remove('hidden');
+  list.innerHTML = '<div class="text-xs text-stone-500 mb-2">📎 ไฟล์ที่อัพ (' + files.length + ')</div>';
+  Array.from(files).forEach(f => {
+    const row = document.createElement('div');
+    row.className = 'flex items-center justify-between bg-stone-50 px-3 py-2 rounded text-xs';
+    row.innerHTML = `<span>📄 ${f.name}</span><span class="text-stone-500">${(f.size/1024).toFixed(1)} KB</span>`;
+    list.appendChild(row);
+  });
+  // In real version, would send to OCR API. For demo, hint to use demo button.
+  setTimeout(() => {
+    alert('🧪 Demo mode — ใช้ปุ่ม "จำลอง packet ส.เจริญชัย" เพื่อดูผล\n\nระบบจริงจะส่งไฟล์เข้า Claude OCR แล้วได้ผลภายใน 2-5 วินาที');
+  }, 500);
+}
+
+function simulateDemo() {
+  // Use first packet from sample data (ส.เจริญชัย)
+  const p = stateData.packets[0];
+  document.getElementById('vendor-select').value = p.vendor_id;
+  document.getElementById('billing-date').value = p.billing_date;
+  currentPacket = p;
+  renderResult(p);
+}
+
+function renderResult(p) {
+  document.getElementById('result-section').classList.remove('hidden');
+  document.getElementById('r-vendor').textContent = p.vendor_name;
+  document.getElementById('r-taxid').textContent = p.vendor_tax_id;
+  document.getElementById('r-count').textContent = p.invoice_count + ' บิล';
+  document.getElementById('r-total').textContent = fmtMoney(p.total_amount);
+  document.getElementById('r-pre-vat').textContent = fmtMoney(p.total_before_vat);
+  document.getElementById('r-vat').textContent = fmtMoney(p.vat_7);
+  document.getElementById('r-gross').textContent = fmtMoney(p.total_amount);
+  document.getElementById('r-wht').textContent = fmtMoney(p.wht_3);
+  document.getElementById('r-net').textContent = fmtMoney(p.net_payable);
+
+  const overallMatch = p.unmatched_count === 0;
+  const om = document.getElementById('overall-match');
+  om.className = 'text-xs px-2 py-1 rounded-full ' + (overallMatch ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800');
+  om.textContent = overallMatch ? '✅ ผ่าน 3-Way Match ทุกบิล' : `⚠️ ไม่ match ${p.unmatched_count} บิล`;
+
+  const tbody = document.getElementById('invoice-rows');
+  tbody.innerHTML = '';
+  p.invoices.forEach(inv => {
+    const tr = document.createElement('tr');
+    tr.className = 'border-t border-stone-100 ' + (inv.match ? '' : 'bg-amber-50');
+    tr.innerHTML = `
+      <td class="px-2 py-2 font-mono">${inv.inv_no}</td>
+      <td class="px-2 py-2">${fmtThaiDate(inv.date)}</td>
+      <td class="px-2 py-2 font-mono text-blue-600">${inv.po_ref}</td>
+      <td class="px-2 py-2 text-stone-600">${inv.items}</td>
+      <td class="px-2 py-2 text-right font-semibold">${fmtMoney(inv.amount)}</td>
+      <td class="px-2 py-2 text-center">${inv.match ? '<span class="text-emerald-600">✓</span>' : '<span class="text-amber-600">⚠</span>'}</td>
+    `;
+    tbody.appendChild(tr);
+  });
+
+  // Issues
+  const issues = p.invoices.filter(i => !i.match);
+  if (issues.length > 0) {
+    document.getElementById('issues-panel').classList.remove('hidden');
+    document.getElementById('issues-list').innerHTML = issues.map(i => `
+      <div class="bg-amber-50 border border-amber-200 rounded p-3 text-xs">
+        <div class="font-semibold text-amber-800 mb-1">${i.inv_no} · ${i.po_ref}</div>
+        <div class="text-amber-700">${i.issue || 'ไม่ match'}</div>
+      </div>
+    `).join('');
+  }
+}
+
+function renderTodayPackets() {
+  const tp = document.getElementById('today-packets');
+  const total = stateData.packets.reduce((s, p) => s + p.net_payable, 0);
+  document.getElementById('today-total').textContent = fmtMoney(total);
+  tp.innerHTML = stateData.packets.map(p => `
+    <div class="border border-stone-200 rounded p-2.5 hover:bg-stone-50">
+      <div class="flex items-center justify-between mb-1">
+        <div class="font-semibold text-stone-800 text-[11px] truncate">${p.vendor_name.length > 24 ? p.vendor_name.slice(0,24)+'…' : p.vendor_name}</div>
+        ${statusBadge(p.status)}
+      </div>
+      <div class="flex items-center justify-between text-[10px] text-stone-500">
+        <span>${p.invoice_count} บิล</span>
+        <span class="font-semibold text-emerald-700">${fmtMoney(p.net_payable)}</span>
+      </div>
+    </div>
+  `).join('');
+}
+
+function savePacket() {
+  if (!currentPacket) {
+    alert('ยังไม่มี packet — กดปุ่มจำลองก่อน');
+    return;
+  }
+  // In real: POST to API. In demo: already in localStorage via sample data.
+  alert('✅ บันทึก Packet สำเร็จ\n\npacket_id: ' + currentPacket.packet_id + '\n\nต่อไป:\n• เพิ่มเข้า Cheque-Schedule\n• เปิด AP-Aging อัปเดต\n• ถ้ามี discrepancy → ดูที่ Review tab');
+  location.href = '02-cheque-schedule.html';
+}
+</script>
+</body>
+</html>

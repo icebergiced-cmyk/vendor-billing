@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>AP Aging · Vendor Billing</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet"/>
+<style>body{font-family:'Sarabun',sans-serif;background:#fafaf9}</style>
+</head>
+<body class="text-stone-800">
+
+<div id="header"></div>
+
+<main class="max-w-7xl mx-auto px-8 py-8">
+
+  <div class="mb-6">
+    <h2 class="text-2xl font-bold mb-1" style="font-family:'Playfair Display',serif">📊 AP Aging Dashboard</h2>
+    <p class="text-sm text-stone-500">เจ้าหนี้การค้าค้างจ่าย · จัดลำดับว่าใครต้องจ่ายก่อน-หลัง</p>
+  </div>
+
+  <!-- Aging buckets -->
+  <div class="grid grid-cols-5 gap-4 mb-6">
+    <div class="bg-white border border-stone-200 rounded-xl p-5 text-center">
+      <div class="text-xs text-stone-500 mb-1">รวมเจ้าหนี้ทั้งหมด</div>
+      <div class="text-2xl font-bold text-stone-800" id="b-total">-</div>
+      <div class="text-[10px] text-stone-400 mt-1" id="b-total-count">- packets</div>
+    </div>
+    <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-5 text-center">
+      <div class="text-xs text-emerald-700 mb-1">ยังไม่ถึงกำหนด</div>
+      <div class="text-2xl font-bold text-emerald-800" id="b-current">-</div>
+      <div class="text-[10px] text-emerald-600 mt-1" id="b-current-pct">- %</div>
+    </div>
+    <div class="bg-blue-50 border border-blue-200 rounded-xl p-5 text-center">
+      <div class="text-xs text-blue-700 mb-1">เลย 1-30 วัน</div>
+      <div class="text-2xl font-bold text-blue-800" id="b-1-30">-</div>
+      <div class="text-[10px] text-blue-600 mt-1" id="b-1-30-pct">- %</div>
+    </div>
+    <div class="bg-amber-50 border border-amber-200 rounded-xl p-5 text-center">
+      <div class="text-xs text-amber-700 mb-1">เลย 31-60 วัน</div>
+      <div class="text-2xl font-bold text-amber-800" id="b-31-60">-</div>
+      <div class="text-[10px] text-amber-600 mt-1" id="b-31-60-pct">- %</div>
+    </div>
+    <div class="bg-red-50 border border-red-200 rounded-xl p-5 text-center">
+      <div class="text-xs text-red-700 mb-1">เลย 60+ วัน ⚠️</div>
+      <div class="text-2xl font-bold text-red-800" id="b-60-plus">-</div>
+      <div class="text-[10px] text-red-600 mt-1" id="b-60-plus-pct">- %</div>
+    </div>
+  </div>
+
+  <!-- Aging table by vendor -->
+  <section class="bg-white border border-stone-200 rounded-2xl overflow-hidden">
+    <div class="px-6 py-4 border-b border-stone-200 flex items-center justify-between">
+      <h3 class="font-semibold text-stone-700">เจ้าหนี้รายราย</h3>
+      <div class="text-xs text-stone-500" id="today-info">วันนี้: 26 พ.ค. 2569</div>
+    </div>
+    <table class="w-full text-sm">
+      <thead class="bg-stone-50 border-b border-stone-200">
+        <tr class="text-xs text-stone-600">
+          <th class="px-4 py-2 text-left">Vendor</th>
+          <th class="px-4 py-2 text-left">credit term</th>
+          <th class="px-4 py-2 text-right">รวมค้างจ่าย</th>
+          <th class="px-4 py-2 text-right">ยังไม่ถึงกำหนด</th>
+          <th class="px-4 py-2 text-right">1-30 วัน</th>
+          <th class="px-4 py-2 text-right">31-60 วัน</th>
+          <th class="px-4 py-2 text-right">60+ วัน</th>
+          <th class="px-4 py-2 text-center">Priority</th>
+        </tr>
+      </thead>
+      <tbody id="vendor-rows"></tbody>
+    </table>
+  </section>
+
+  <!-- Insights -->
+  <div class="mt-6 grid grid-cols-2 gap-4">
+    <div class="bg-white border border-stone-200 rounded-xl p-5">
+      <h3 class="font-semibold text-stone-700 mb-3">🎯 ลำดับการจ่ายแนะนำ</h3>
+      <div class="text-xs text-stone-500 mb-3">เรียงจากด่วน → ไม่ด่วน · ดูจาก aging bucket</div>
+      <div id="priority-list" class="space-y-2 text-sm"></div>
+    </div>
+    <div class="bg-white border border-stone-200 rounded-xl p-5">
+      <h3 class="font-semibold text-stone-700 mb-3">📈 Insights</h3>
+      <div id="insights-list" class="space-y-2 text-sm text-stone-600"></div>
+    </div>
+  </div>
+
+</main>
+
+<div id="footer"></div>
+
+<script src="js/common.js"></script>
+<script>
+(async () => {
+  document.getElementById('header').innerHTML = renderHeader('AP Aging Dashboard', 'เจ้าหนี้ค้างจ่าย · Bucket Analysis');
+  document.getElementById('footer').innerHTML = renderFooter();
+
+  const stateData = await loadInitialData();
+  const TODAY = '2569-05-26';
+
+  // Calc per-vendor aging
+  const byVendor = {};
+  stateData.packets.forEach(p => {
+    if (p.status === 'paid') return;
+    if (!byVendor[p.vendor_id]) {
+      const v = stateData.vendors.find(v => v.id === p.vendor_id);
+      byVendor[p.vendor_id] = { id: p.vendor_id, name: p.vendor_name, credit_term: v?.credit_term || 30,
+        current: 0, d_1_30: 0, d_31_60: 0, d_60_plus: 0, total: 0 };
+    }
+    const days = daysBetween(p.cheque_due_date, TODAY);
+    const amt = p.net_payable;
+    const bucket = byVendor[p.vendor_id];
+    bucket.total += amt;
+    if (days < 0) bucket.current += amt;
+    else if (days <= 30) bucket.d_1_30 += amt;
+    else if (days <= 60) bucket.d_31_60 += amt;
+    else bucket.d_60_plus += amt;
+  });
+
+  // Totals
+  const totals = { current: 0, d_1_30: 0, d_31_60: 0, d_60_plus: 0, total: 0, count: 0 };
+  Object.values(byVendor).forEach(v => {
+    totals.current += v.current;
+    totals.d_1_30 += v.d_1_30;
+    totals.d_31_60 += v.d_31_60;
+    totals.d_60_plus += v.d_60_plus;
+    totals.total += v.total;
+    totals.count++;
+  });
+
+  // Render buckets
+  document.getElementById('b-total').textContent = fmtMoney(totals.total);
+  document.getElementById('b-total-count').textContent = totals.count + ' vendors · ' + stateData.packets.filter(p => p.status !== 'paid').length + ' packets';
+  ['current', 'd_1_30', 'd_31_60', 'd_60_plus'].forEach((k, i) => {
+    const labels = ['current', '1-30', '31-60', '60-plus'];
+    document.getElementById('b-' + labels[i]).textContent = fmtMoney(totals[k]);
+    const pct = totals.total > 0 ? (totals[k]/totals.total*100).toFixed(1) : 0;
+    document.getElementById('b-' + labels[i] + '-pct').textContent = pct + '% ของยอดรวม';
+  });
+
+  // Vendor table
+  const sortedVendors = Object.values(byVendor).sort((a, b) => (b.d_60_plus + b.d_31_60) - (a.d_60_plus + a.d_31_60));
+  document.getElementById('vendor-rows').innerHTML = sortedVendors.map(v => {
+    const priority = v.d_60_plus > 0 ? '🔴 ด่วนมาก' : (v.d_31_60 > 0 ? '🟡 ด่วน' : (v.d_1_30 > 0 ? '🟢 ปกติ' : '⚪ รอ'));
+    const priorityCls = v.d_60_plus > 0 ? 'bg-red-100 text-red-700' : (v.d_31_60 > 0 ? 'bg-amber-100 text-amber-700' : (v.d_1_30 > 0 ? 'bg-blue-100 text-blue-700' : 'bg-stone-100 text-stone-600'));
+    return `
+      <tr class="border-t border-stone-100 hover:bg-stone-50">
+        <td class="px-4 py-3">
+          <div class="font-semibold text-stone-800 text-sm">${v.name}</div>
+          <div class="text-xs text-stone-500">${v.id}</div>
+        </td>
+        <td class="px-4 py-3 text-xs text-stone-600">${v.credit_term} วัน</td>
+        <td class="px-4 py-3 text-right font-bold text-stone-800">${fmtMoney(v.total)}</td>
+        <td class="px-4 py-3 text-right text-xs text-emerald-700">${v.current > 0 ? fmtMoney(v.current) : '-'}</td>
+        <td class="px-4 py-3 text-right text-xs text-blue-700">${v.d_1_30 > 0 ? fmtMoney(v.d_1_30) : '-'}</td>
+        <td class="px-4 py-3 text-right text-xs text-amber-700">${v.d_31_60 > 0 ? fmtMoney(v.d_31_60) : '-'}</td>
+        <td class="px-4 py-3 text-right text-xs text-red-700 font-semibold">${v.d_60_plus > 0 ? fmtMoney(v.d_60_plus) : '-'}</td>
+        <td class="px-4 py-3 text-center"><span class="px-2 py-1 rounded-full text-xs ${priorityCls}">${priority}</span></td>
+      </tr>
+    `;
+  }).join('');
+
+  // Priority list
+  const top5 = sortedVendors.slice(0, 5);
+  document.getElementById('priority-list').innerHTML = top5.map((v, i) => `
+    <div class="flex items-center justify-between p-2 bg-stone-50 rounded">
+      <div>
+        <span class="text-stone-400 mr-2 text-xs">${i+1}.</span>
+        <span class="font-semibold text-sm">${v.name.length > 24 ? v.name.slice(0,24)+'…' : v.name}</span>
+      </div>
+      <span class="font-bold text-emerald-700 text-sm">${fmtMoney(v.total)}</span>
+    </div>
+  `).join('');
+
+  // Insights
+  const overdueAmt = totals.d_1_30 + totals.d_31_60 + totals.d_60_plus;
+  const insights = [
+    `📦 มี ${totals.count} vendors ค้างจ่าย · รวม ${fmtMoney(totals.total)}`,
+    overdueAmt > 0 ? `⚠️ ค้างเลยกำหนด ${fmtMoney(overdueAmt)} (${(overdueAmt/totals.total*100).toFixed(1)}%)` : '✅ ไม่มียอดเลยกำหนด — สุขภาพการเงินดี',
+    totals.d_60_plus > 0 ? `🔴 มียอดค้าง 60+ วัน ${fmtMoney(totals.d_60_plus)} — vendor อาจระงับ credit` : '✅ ไม่มียอดค้าง 60+ วัน',
+    totals.current > totals.total * 0.7 ? '💡 ส่วนใหญ่ยังไม่ถึงกำหนด — มีเวลา manage cash flow' : null,
+  ].filter(Boolean);
+  document.getElementById('insights-list').innerHTML = insights.map(t => `<div class="bg-stone-50 rounded p-2">${t}</div>`).join('');
+})();
+</script>
+</body>
+</html>

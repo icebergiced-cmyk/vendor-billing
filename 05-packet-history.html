@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>ประวัติ Packet · Vendor Billing</title>
+<script src="https://cdn.tailwindcss.com"></script>
+<link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&family=Playfair+Display:wght@600;700&display=swap" rel="stylesheet"/>
+<style>body{font-family:'Sarabun',sans-serif;background:#fafaf9}</style>
+</head>
+<body class="text-stone-800">
+
+<div id="header"></div>
+
+<main class="max-w-7xl mx-auto px-8 py-8">
+
+  <div class="mb-6 flex items-end justify-between">
+    <div>
+      <h2 class="text-2xl font-bold mb-1" style="font-family:'Playfair Display',serif">📚 ประวัติ Packet</h2>
+      <p class="text-sm text-stone-500">Packet ทุกรอบที่เคยรับ · ค้นหา · กรอง · Export</p>
+    </div>
+    <button id="export-btn" class="px-4 py-2 bg-stone-700 text-white text-xs rounded-lg hover:bg-stone-900">📥 Export CSV</button>
+  </div>
+
+  <!-- Search + filters -->
+  <div class="bg-white border border-stone-200 rounded-2xl p-4 mb-5 grid grid-cols-4 gap-3">
+    <div>
+      <label class="text-xs text-stone-500 mb-1 block">ค้นหา vendor / packet</label>
+      <input type="text" id="search" placeholder="ชื่อ vendor / VB-..."
+             class="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"/>
+    </div>
+    <div>
+      <label class="text-xs text-stone-500 mb-1 block">เดือนวางบิล</label>
+      <select id="month-filter" class="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm">
+        <option value="">ทุกเดือน</option>
+      </select>
+    </div>
+    <div>
+      <label class="text-xs text-stone-500 mb-1 block">สถานะ</label>
+      <select id="status-filter" class="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm">
+        <option value="">ทุกสถานะ</option>
+        <option value="approved">approved</option>
+        <option value="review">review</option>
+        <option value="pending">pending</option>
+        <option value="paid">paid</option>
+      </select>
+    </div>
+    <div>
+      <label class="text-xs text-stone-500 mb-1 block">ยอดขั้นต่ำ</label>
+      <input type="number" id="min-amt" placeholder="ยอด net"
+             class="w-full px-3 py-2 border border-stone-300 rounded-lg text-sm"/>
+    </div>
+  </div>
+
+  <!-- Summary -->
+  <div class="grid grid-cols-4 gap-3 mb-5">
+    <div class="bg-white border border-stone-200 rounded-xl p-4">
+      <div class="text-xs text-stone-500">รวม packets</div>
+      <div class="text-xl font-bold mt-1" id="s-count">-</div>
+    </div>
+    <div class="bg-white border border-stone-200 rounded-xl p-4">
+      <div class="text-xs text-stone-500">รวมยอด net</div>
+      <div class="text-xl font-bold mt-1 text-emerald-700" id="s-total">-</div>
+    </div>
+    <div class="bg-white border border-stone-200 rounded-xl p-4">
+      <div class="text-xs text-stone-500">รวม VAT</div>
+      <div class="text-xl font-bold mt-1 text-blue-700" id="s-vat">-</div>
+    </div>
+    <div class="bg-white border border-stone-200 rounded-xl p-4">
+      <div class="text-xs text-stone-500">รวม WHT</div>
+      <div class="text-xl font-bold mt-1 text-red-700" id="s-wht">-</div>
+    </div>
+  </div>
+
+  <!-- Table -->
+  <section class="bg-white border border-stone-200 rounded-2xl overflow-hidden">
+    <table class="w-full text-sm">
+      <thead class="bg-stone-50 border-b border-stone-200">
+        <tr class="text-xs text-stone-600">
+          <th class="px-4 py-2 text-left cursor-pointer hover:text-stone-900" onclick="sortBy('packet_id')">Packet ID ⇅</th>
+          <th class="px-4 py-2 text-left cursor-pointer hover:text-stone-900" onclick="sortBy('billing_date')">วันที่วางบิล ⇅</th>
+          <th class="px-4 py-2 text-left">Vendor</th>
+          <th class="px-4 py-2 text-right">บิล</th>
+          <th class="px-4 py-2 text-right">ก่อน VAT</th>
+          <th class="px-4 py-2 text-right">VAT</th>
+          <th class="px-4 py-2 text-right">WHT</th>
+          <th class="px-4 py-2 text-right cursor-pointer hover:text-stone-900" onclick="sortBy('net_payable')">Net Payable ⇅</th>
+          <th class="px-4 py-2 text-center">Status</th>
+          <th class="px-4 py-2 text-left">เช็ค</th>
+        </tr>
+      </thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+
+</main>
+
+<div id="footer"></div>
+
+<script src="js/common.js"></script>
+<script>
+let stateData = null;
+let sortField = 'billing_date', sortAsc = false;
+
+(async () => {
+  document.getElementById('header').innerHTML = renderHeader('ประวัติ Packet', 'รายการ packet ทั้งหมด');
+  document.getElementById('footer').innerHTML = renderFooter();
+
+  stateData = await loadInitialData();
+
+  // Populate month filter
+  const months = [...new Set(stateData.packets.map(p => p.billing_date.slice(0, 7)))].sort();
+  const mf = document.getElementById('month-filter');
+  months.forEach(m => {
+    const opt = document.createElement('option');
+    opt.value = m;
+    opt.textContent = m;
+    mf.appendChild(opt);
+  });
+
+  ['search', 'month-filter', 'status-filter', 'min-amt'].forEach(id => {
+    document.getElementById(id).oninput = render;
+    document.getElementById(id).onchange = render;
+  });
+  document.getElementById('export-btn').onclick = exportCSV;
+
+  render();
+})();
+
+function sortBy(field) {
+  if (sortField === field) sortAsc = !sortAsc;
+  else { sortField = field; sortAsc = false; }
+  render();
+}
+
+function getFiltered() {
+  const q = document.getElementById('search').value.toLowerCase().trim();
+  const m = document.getElementById('month-filter').value;
+  const s = document.getElementById('status-filter').value;
+  const minAmt = parseFloat(document.getElementById('min-amt').value) || 0;
+
+  let items = [...stateData.packets];
+  if (q) items = items.filter(p =>
+    p.packet_id.toLowerCase().includes(q) ||
+    p.vendor_name.toLowerCase().includes(q) ||
+    p.vendor_id.toLowerCase().includes(q));
+  if (m) items = items.filter(p => p.billing_date.startsWith(m));
+  if (s) items = items.filter(p => p.status === s);
+  if (minAmt > 0) items = items.filter(p => p.net_payable >= minAmt);
+
+  // Sort
+  items.sort((a, b) => {
+    let va = a[sortField], vb = b[sortField];
+    if (typeof va === 'string') return sortAsc ? va.localeCompare(vb) : vb.localeCompare(va);
+    return sortAsc ? va - vb : vb - va;
+  });
+  return items;
+}
+
+function render() {
+  const items = getFiltered();
+
+  // Summary
+  const total = items.reduce((s, p) => s + p.net_payable, 0);
+  const vat = items.reduce((s, p) => s + p.vat_7, 0);
+  const wht = items.reduce((s, p) => s + p.wht_3, 0);
+  document.getElementById('s-count').textContent = items.length + ' packets';
+  document.getElementById('s-total').textContent = fmtMoney(total);
+  document.getElementById('s-vat').textContent = fmtMoney(vat);
+  document.getElementById('s-wht').textContent = fmtMoney(wht);
+
+  document.getElementById('rows').innerHTML = items.map(p => `
+    <tr class="border-t border-stone-100 hover:bg-stone-50">
+      <td class="px-4 py-3 font-mono text-xs text-blue-600">${p.packet_id}</td>
+      <td class="px-4 py-3 text-xs">${fmtThaiDate(p.billing_date)}</td>
+      <td class="px-4 py-3">
+        <div class="font-semibold text-stone-800 text-sm">${p.vendor_name}</div>
+        <div class="text-[10px] text-stone-500">${p.vendor_id}</div>
+      </td>
+      <td class="px-4 py-3 text-right text-xs">${p.invoice_count}</td>
+      <td class="px-4 py-3 text-right text-xs text-stone-600">${fmtMoney(p.total_before_vat)}</td>
+      <td class="px-4 py-3 text-right text-xs text-blue-700">${fmtMoney(p.vat_7)}</td>
+      <td class="px-4 py-3 text-right text-xs text-red-700">${fmtMoney(p.wht_3)}</td>
+      <td class="px-4 py-3 text-right font-bold text-emerald-700">${fmtMoney(p.net_payable)}</td>
+      <td class="px-4 py-3 text-center">${statusBadge(p.status)}</td>
+      <td class="px-4 py-3 text-xs font-mono text-stone-600">${p.cheque_no || '-'}</td>
+    </tr>
+  `).join('');
+
+  if (items.length === 0) {
+    document.getElementById('rows').innerHTML = '<tr><td colspan="10" class="text-center py-12 text-stone-400">ไม่พบ packet ที่ตรง filter</td></tr>';
+  }
+}
+
+function exportCSV() {
+  const items = getFiltered();
+  let csv = 'packet_id,billing_date,vendor_id,vendor_name,invoice_count,total_before_vat,vat_7,total_amount,wht_3,net_payable,status,cheque_no\n';
+  items.forEach(p => {
+    csv += `${p.packet_id},${p.billing_date},${p.vendor_id},"${p.vendor_name}",${p.invoice_count},${p.total_before_vat},${p.vat_7},${p.total_amount},${p.wht_3},${p.net_payable},${p.status},${p.cheque_no||''}\n`;
+  });
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'packet-history-' + new Date().toISOString().slice(0,10) + '.csv';
+  a.click();
+}
+</script>
+</body>
+</html>
